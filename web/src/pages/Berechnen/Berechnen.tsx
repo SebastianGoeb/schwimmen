@@ -29,7 +29,9 @@ import { useState } from "react";
 import { sortBy, throttle, uniq } from "lodash-es";
 import { formatMaskedTime, parseMaskedZeitToSeconds } from "../../utils/masking.ts";
 import { IconCheck, IconX } from "@tabler/icons-react";
-import { RelayValidity } from "../../lib/schwimmen/search/score/relay.ts";
+import { RelayError, RelayValidity } from "../../lib/schwimmen/search/score/relay.ts";
+import { StateError } from "../../lib/schwimmen/search/score/state.ts";
+import { TeamError } from "../../lib/schwimmen/search/score/team.ts";
 import { RelayResult, Result, TeamResult } from "../../lib/schwimmen/search/state/result.ts";
 import { PerfInfo } from "../../lib/schwimmen/search/state/perf-info.ts";
 import { Discipline } from "../../model/discipline.ts";
@@ -157,9 +159,13 @@ export default function Berechnen() {
             }}
           >
             <Space />
-            {relayValidity.minOneFemaleViolations > 0 && <Text size="xs">Mindestens ein Mädchen benötigt</Text>}
-            {relayValidity.minOneMaleViolations > 0 && <Text size="xs">Mindestens ein Junge benötigt</Text>}
-            {relayValidity.maxOneStartPerSwimmerViolations > 0 && (
+            {relayValidity.errors.includes(RelayError.MIN_ONE_FEMALE) && (
+              <Text size="xs">Mindestens ein Mädchen benötigt</Text>
+            )}
+            {relayValidity.errors.includes(RelayError.MIN_ONE_MALE) && (
+              <Text size="xs">Mindestens ein Junge benötigt</Text>
+            )}
+            {relayValidity.errors.includes(RelayError.MAX_ONE_START_PER_SWIMMER) && (
               <Text size="xs">Maximal ein Start pro Schwimmer</Text>
             )}
           </Stack>
@@ -168,8 +174,8 @@ export default function Berechnen() {
     );
   }
 
-  function violationErrorText(violations: number | undefined, text: string) {
-    if (violations !== undefined && violations > 0) {
+  function violationErrorText(violated: boolean | undefined, text: string) {
+    if (violated) {
       return <Text style={{ color: "var(--mantine-color-error)" }}>{text}</Text>;
     } else {
       return undefined;
@@ -192,19 +198,19 @@ export default function Berechnen() {
         <Text>Gesamtzeit: {formatMaskedTime(teamResult.time)}</Text>
         <Box>
           {violationErrorText(
-            result?.validity?.teamValidities[teamIndex]?.minSwimmerViolations,
+            result?.validity?.teamValidities[teamIndex]?.errors.includes(TeamError.MIN_SWIMMERS),
             "Min Schwimmer nicht eingehalten",
           )}
           {violationErrorText(
-            result?.validity?.teamValidities[teamIndex]?.maxSwimmerViolations,
+            result?.validity?.teamValidities[teamIndex]?.errors.includes(TeamError.MAX_SWIMMERS),
             "Max Schwimmer nicht eingehalten",
           )}
           {violationErrorText(
-            result?.validity?.teamValidities[teamIndex]?.minMaleViolations,
+            result?.validity?.teamValidities[teamIndex]?.errors.includes(TeamError.MIN_MALES),
             "Min Jungen pro Team nicht eingehalten",
           )}
           {violationErrorText(
-            result?.validity?.teamValidities[teamIndex]?.minFemaleViolations,
+            result?.validity?.teamValidities[teamIndex]?.errors.includes(TeamError.MIN_FEMALES),
             "Min Mädchen pro Team nicht eingehalten",
           )}
         </Box>
@@ -377,20 +383,23 @@ export default function Berechnen() {
 
               <Box>
                 {violationErrorText(
-                  result?.validity?.minStartsPerSwimmerViolations,
+                  result?.validity?.errors.includes(StateError.MIN_STARTS_PER_SWIMMER),
                   "Min Starts pro Schwimmer nicht eingehalten",
                 )}
                 {violationErrorText(
-                  result?.validity?.maxStartsPerSwimmerViolations,
+                  result?.validity?.errors.includes(StateError.MAX_STARTS_PER_SWIMMER),
                   "Max Starts pro Schwimmer nicht eingehalten",
                 )}
-                {violationErrorText(result?.validity?.allMustSwimViolations, "Alle müssen schwimmen nicht eingehalten")}
                 {violationErrorText(
-                  result?.validity?.swimmerInMultipleTeamsViolations,
+                  result?.validity?.errors.includes(StateError.ALL_MUST_SWIM),
+                  "Alle müssen schwimmen nicht eingehalten",
+                )}
+                {violationErrorText(
+                  result?.validity?.errors.includes(StateError.SWIMMER_IN_MULTIPLE_TEAMS),
                   "Es gibt Schwimmer, die in mehreren Teams schwimmen",
                 )}
                 {violationErrorText(
-                  result?.validity?.zeitspannePenaltySeconds,
+                  result?.validity?.errors.includes(StateError.MAX_TIME_DIFFERENCE_PER_RELAY),
                   "Maximale Staffelzeitendifferenz nicht eingehalten",
                 )}
               </Box>

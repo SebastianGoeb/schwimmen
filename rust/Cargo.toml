@@ -1,0 +1,13 @@
+[package]
+name = "schwimmen"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints.clippy]
+all = "deny"
+
+[dev-dependencies]
+csv = "1.4.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"

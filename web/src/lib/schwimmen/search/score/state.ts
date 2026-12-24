@@ -1,10 +1,31 @@
 import { HighPerfConfiguration } from "../../eingabe/configuration.ts";
 import { State } from "../state/state";
-import { teamScore, TeamValidity, teamValidity } from "./team";
+import { teamScore, TeamScoreConfiguration, TeamValidity, validateTeam } from "./team";
 import { penaltySecondsPerViolation } from "./common";
 import { relayTime } from "./relay.ts";
 
-function calculateStartsPerSwimmer(state: State, configuration: HighPerfConfiguration): Int8Array {
+/** The part of the configuration that scoring a complete state depends on. */
+export type StateScoreConfiguration = TeamScoreConfiguration &
+  Pick<
+    HighPerfConfiguration,
+    "allMustSwim" | "numTeams" | "maxTimeDifferencePerRelaySeconds" | "minStartsPerSwimmer" | "maxStartsPerSwimmer"
+  >;
+
+export enum StateError {
+  MIN_STARTS_PER_SWIMMER = "min-starts-per-swimmer",
+  MAX_STARTS_PER_SWIMMER = "max-starts-per-swimmer",
+  ALL_MUST_SWIM = "all-must-swim",
+  SWIMMER_IN_MULTIPLE_TEAMS = "swimmer-in-multiple-teams",
+  MAX_TIME_DIFFERENCE_PER_RELAY = "max-time-difference-per-relay",
+}
+
+export interface StateValidity {
+  valid: boolean;
+  errors: StateError[];
+  teamValidities: TeamValidity[];
+}
+
+function calculateStartsPerSwimmer(state: State, configuration: StateScoreConfiguration): Int8Array {
   const swimmerStarts = new Int8Array(configuration.numSwimmers);
   for (const teamState of state.teams) {
     for (const relayState of teamState.relays) {
@@ -18,7 +39,7 @@ function calculateStartsPerSwimmer(state: State, configuration: HighPerfConfigur
 
 function calculateMinStartsPerSwimmerViolations(
   startsPerSwimmer: Int8Array,
-  configuration: HighPerfConfiguration,
+  configuration: StateScoreConfiguration,
 ): number {
   let violations = 0;
   for (let swimmerIndex = 0; swimmerIndex < startsPerSwimmer.length; swimmerIndex++) {
@@ -30,7 +51,7 @@ function calculateMinStartsPerSwimmerViolations(
 
 function calculateMaxStartsPerSwimmerViolations(
   startsPerSwimmer: Int8Array,
-  configuration: HighPerfConfiguration,
+  configuration: StateScoreConfiguration,
 ): number {
   let violations = 0;
   for (let schimmerIndex = 0; schimmerIndex < startsPerSwimmer.length; schimmerIndex++) {
@@ -40,7 +61,7 @@ function calculateMaxStartsPerSwimmerViolations(
   return violations;
 }
 
-function calculateAllMustSwimViolations(startsPerSwimmer: Int8Array, configuration: HighPerfConfiguration): number {
+function calculateAllMustSwimViolations(startsPerSwimmer: Int8Array, configuration: StateScoreConfiguration): number {
   if (!configuration.allMustSwim) {
     return 0;
   }
@@ -55,7 +76,7 @@ function calculateAllMustSwimViolations(startsPerSwimmer: Int8Array, configurati
   return violations;
 }
 
-function calculateSwimmerInMultipleTeamsViolations(state: State, configuration: HighPerfConfiguration): number {
+function calculateSwimmerInMultipleTeamsViolations(state: State, configuration: StateScoreConfiguration): number {
   const hasMultipleTeams = new Int8Array(configuration.numSwimmers);
   const primaryTeamNumber = new Int8Array(configuration.numSwimmers);
   for (let i = 0; i < primaryTeamNumber.length; i++) {
@@ -87,7 +108,7 @@ function calculateSwimmerInMultipleTeamsViolations(state: State, configuration: 
   return violations;
 }
 
-function calculateRelayTimeDifferencePenaltySeconds(state: State, configuration: HighPerfConfiguration): number {
+function calculateRelayTimeDifferencePenaltySeconds(state: State, configuration: StateScoreConfiguration): number {
   if (configuration.numTeams <= 1) {
     return 0;
   }
@@ -97,7 +118,8 @@ function calculateRelayTimeDifferencePenaltySeconds(state: State, configuration:
     let max = 0;
     let min = 9999999;
     for (const teamState of state.teams) {
-      const time = relayTime(teamState.relays[relayIndex], relayIndex, configuration);
+      const relayConfiguration = configuration.relays[relayIndex];
+      const time = relayTime(teamState.relays[relayIndex], relayConfiguration, configuration.disciplineToSwimmerToTime);
       max = Math.max(time, max);
       min = Math.min(time, min);
     }
@@ -110,62 +132,45 @@ function calculateRelayTimeDifferencePenaltySeconds(state: State, configuration:
   return penalty;
 }
 
-export function stateScore(state: State, configuration: HighPerfConfiguration): number {
+function calculateStateViolations(
+  state: State,
+  configuration: StateScoreConfiguration,
+): { minStarts: number; maxStarts: number; allMustSwim: number; swimmerInMultipleTeams: number } {
+  const startsPerSwimmer = calculateStartsPerSwimmer(state, configuration);
+  return {
+    minStarts: calculateMinStartsPerSwimmerViolations(startsPerSwimmer, configuration),
+    maxStarts: calculateMaxStartsPerSwimmerViolations(startsPerSwimmer, configuration),
+    allMustSwim: calculateAllMustSwimViolations(startsPerSwimmer, configuration),
+    swimmerInMultipleTeams: calculateSwimmerInMultipleTeamsViolations(state, configuration),
+  };
+}
+
+export function stateScore(state: State, configuration: StateScoreConfiguration): number {
   let teamsScore = 0;
   for (const teamState of state.teams) {
     teamsScore += teamScore(teamState, configuration);
   }
 
-  const startsPerSwimmer = calculateStartsPerSwimmer(state, configuration);
-  const minStartsPerSwimmerViolations = calculateMinStartsPerSwimmerViolations(startsPerSwimmer, configuration);
-  const maxStartsPerSwimmerViolations = calculateMaxStartsPerSwimmerViolations(startsPerSwimmer, configuration);
-  const allMustSwimViolations = calculateAllMustSwimViolations(startsPerSwimmer, configuration);
-  const swimmerInMultipleTeamsViolations = calculateSwimmerInMultipleTeamsViolations(state, configuration);
-
-  const zeitspannePenaltySeconds = calculateRelayTimeDifferencePenaltySeconds(state, configuration);
-  const number =
+  const violations = calculateStateViolations(state, configuration);
+  return (
     teamsScore +
-    penaltySecondsPerViolation * minStartsPerSwimmerViolations +
-    penaltySecondsPerViolation * maxStartsPerSwimmerViolations +
-    penaltySecondsPerViolation * allMustSwimViolations +
-    penaltySecondsPerViolation * swimmerInMultipleTeamsViolations +
-    zeitspannePenaltySeconds;
-  return number;
+    penaltySecondsPerViolation *
+      (violations.minStarts + violations.maxStarts + violations.allMustSwim + violations.swimmerInMultipleTeams) +
+    calculateRelayTimeDifferencePenaltySeconds(state, configuration)
+  );
 }
 
-export interface StateValidity {
-  valid: boolean;
-  teamValidities: TeamValidity[];
-  minStartsPerSwimmerViolations: number;
-  maxStartsPerSwimmerViolations: number;
-  allMustSwimViolations: number;
-  swimmerInMultipleTeamsViolations: number;
-  zeitspannePenaltySeconds: number;
-}
+export function validateState(state: State, configuration: StateScoreConfiguration): StateValidity {
+  const teamValidities = state.teams.map((team) => validateTeam(team, configuration));
 
-export function stateValidity(state: State, configuration: HighPerfConfiguration): StateValidity {
-  const teamValidities = state.teams.map((team) => teamValidity(team, configuration));
+  const violations = calculateStateViolations(state, configuration);
+  const errors = [
+    violations.minStarts > 0 && StateError.MIN_STARTS_PER_SWIMMER,
+    violations.maxStarts > 0 && StateError.MAX_STARTS_PER_SWIMMER,
+    violations.allMustSwim > 0 && StateError.ALL_MUST_SWIM,
+    violations.swimmerInMultipleTeams > 0 && StateError.SWIMMER_IN_MULTIPLE_TEAMS,
+    calculateRelayTimeDifferencePenaltySeconds(state, configuration) > 0 && StateError.MAX_TIME_DIFFERENCE_PER_RELAY,
+  ].filter((it) => it !== false);
 
-  const startsPerSwimmer = calculateStartsPerSwimmer(state, configuration);
-  const minStartsPerSwimmerViolations = calculateMinStartsPerSwimmerViolations(startsPerSwimmer, configuration);
-  const maxStartsPerSwimmerViolations = calculateMaxStartsPerSwimmerViolations(startsPerSwimmer, configuration);
-  const allMustSwimViolations = calculateAllMustSwimViolations(startsPerSwimmer, configuration);
-  const swimmerInMultipleTeamsViolations = calculateSwimmerInMultipleTeamsViolations(state, configuration);
-
-  const zeitspannePenaltySeconds = calculateRelayTimeDifferencePenaltySeconds(state, configuration);
-  return {
-    valid:
-      teamValidities.every((it) => it.valid) &&
-      minStartsPerSwimmerViolations === 0 &&
-      maxStartsPerSwimmerViolations === 0 &&
-      allMustSwimViolations === 0 &&
-      swimmerInMultipleTeamsViolations === 0 &&
-      zeitspannePenaltySeconds === 0,
-    teamValidities,
-    minStartsPerSwimmerViolations,
-    maxStartsPerSwimmerViolations,
-    allMustSwimViolations: allMustSwimViolations,
-    swimmerInMultipleTeamsViolations: swimmerInMultipleTeamsViolations,
-    zeitspannePenaltySeconds,
-  };
+  return { valid: errors.length === 0 && teamValidities.every((it) => it.valid), errors, teamValidities };
 }
