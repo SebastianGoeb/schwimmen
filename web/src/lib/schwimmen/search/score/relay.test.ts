@@ -1,8 +1,7 @@
 import { expect, test } from "vitest";
 import { relayScore, relayTime, validateRelay } from "./relay.ts";
-import { parse } from "csv-parse/sync";
-import * as fs from "node:fs";
-import * as path from "node:path";
+import { parseTestTable } from "./test-table.ts";
+import table from "./relay.test.csv?raw";
 import { HighPerfConfiguration, HighPerfRelayConfiguration } from "../../eingabe/configuration.ts";
 import { RelayState } from "../state/state.ts";
 
@@ -15,30 +14,8 @@ type RelayScoreTestSpec = {
   Pick<HighPerfConfiguration, "disciplineToSwimmerToTime" | "numSwimmers" | "genders"> &
   RelayState;
 
-type Raw<T> = {
-  [K in keyof T]: K extends "description" ? T[K] : string;
-};
-
-function parseRaw<T extends { description: string }>(raw: Raw<T>): T {
-  const result = {} as T;
-  for (const key in raw) {
-    if (key === "description") {
-      result[key] = raw[key] as T[typeof key];
-    } else {
-      result[key] = JSON.parse(raw[key] as string);
-    }
-  }
-  return result;
-}
-
-function parseTests<T extends { description: string }>(filename: string): T[] {
-  const content = fs.readFileSync(path.resolve(__dirname, filename), "utf8");
-  const parsed = parse(content, { delimiter: "|", quote: "`", trim: true, columns: true });
-  return parsed.map((t: Raw<T>) => parseRaw(t));
-}
-
-test.each(parseTests<RelayScoreTestSpec>("relay.test.csv"))(
-  "$description -> $expectedSeconds",
+test.each(parseTestTable<RelayScoreTestSpec>(table))(
+  "$description -> $expectedScore",
   ({
     expectedTime,
     expectedScore,
@@ -66,3 +43,8 @@ test.each(parseTests<RelayScoreTestSpec>("relay.test.csv"))(
     expect(validity).toEqual({ valid: expectedErrors.length == 0, errors: expectedErrors });
   },
 );
+
+test("a swimmer without a time for their discipline is a programming error", () => {
+  const relay = { team: false, disciplineIndices: [0] };
+  expect(() => relayTime({ swimmerIndices: [0] }, relay, [[undefined]])).toThrow("Programmierfehler");
+});

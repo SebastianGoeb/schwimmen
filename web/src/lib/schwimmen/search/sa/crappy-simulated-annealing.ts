@@ -7,7 +7,7 @@ import {
 } from "../../eingabe/configuration.ts";
 import { generateRandomState } from "../common/initialization";
 import { minBy, times } from "lodash-es";
-import { stateScore, stateValidity } from "../score/state";
+import { stateScore, validateState } from "../score/state";
 import { formatZeit } from "../../util/zeit";
 import type { Pool } from "workerpool";
 import * as workerpool from "workerpool";
@@ -110,7 +110,7 @@ export async function runCrappySimulatedAnnealing(
       duration: (end.getTime() - start.getTime()) / 1000,
       checked: statesChecked,
     },
-    stateValidity(bestState.state, configuration),
+    validateState(bestState.state, configuration),
   );
 }
 

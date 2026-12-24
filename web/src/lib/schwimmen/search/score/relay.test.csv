@@ -6,3 +6,4 @@ violation: max one start per swimmer     | 2           | [1, 0]  | [[10, 20], [3
 violation: min one male                  | 2           | [1, 1]  | [[10, 20], [30, 40]]      | false | [0, 0]            | [0, 1]         | 30           | 330           | ["min-one-male"]
 violation: min one female                | 2           | [0, 0]  | [[10, 20], [30, 40]]      | false | [0, 0]            | [0, 1]         | 30           | 330           | ["min-one-female"]
 violations: max one start + min one male | 2           | [1, 0]  | [[10, 20], [30, 40]]      | false | [0, 0]            | [0, 0]         | 20           | 620           | ["max-one-start-per-swimmer", "min-one-male"]
+fractional times                         | 2           | [1, 0]  | [[10.25, 20.5], [30, 40]] | false | [0, 0]            | [0, 1]         | 30.75        | 30.75         | []

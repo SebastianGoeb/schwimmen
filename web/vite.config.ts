@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react-swc";
 import * as child from "child_process";
 
@@ -12,4 +12,10 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(describe + (dirty ? "-dirty" : "")),
   },
   plugins: [react()],
+  test: {
+    coverage: {
+      include: ["src/lib/schwimmen/search/score/**"],
+      thresholds: { 100: true },
+    },
+  },
 });
